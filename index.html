@@ -530,7 +530,7 @@ const PLAYBOOK = {
     steps: ['Open Store gap and find this product to see which group it is in and why.', 'Follow the steps for that group: add it, make it findable, fix the page or push traffic.'],
     done: 'Its online share of sales moves towards that of similar products.'},
   PDP_ENDED_LIVE: {
-    means: 'Business Central shows every item for this product as ended, yet it is still live on the website and the feed lists it as in stock.',
+    means: 'The Business Central list shows this product as ended and Magento does not show it as current, yet it is still live on the website and the feed lists it as in stock.',
     why: 'Visitors can find a product nobody can buy, and Shopping and search may still send them to it. It makes the site look out of date.',
     steps: ['Confirm with Product and Range that the product has ended.', 'Check the live page: is anything really in stock?', 'Remove the page or redirect it to the nearest current product.', 'Make sure the feed stock status is right, so Shopping stops advertising it.'],
     done: 'The page is gone or redirected, and visits move to a current product.'},
@@ -638,7 +638,7 @@ const GLOSSARY = [
   ['Online vs similar', 'How a product\u2019s online share of sales compares with similar products. 100% means the same share; 50% means half.'],
   ['Worth a week', 'Estimated weekly sales at stake if a problem continues or a fix works. Search alerts price clicks at your organic revenue per visit.'],
   ['Confirmed alert', 'An alert that has shown on two days in a row. Urgent alerts show straight away.'],
-  ['Item status', 'From Business Central. Current: available for specials or actively ordered for stock. Selling off (DISCSTOCK or clearance): discontinued once stock sells out. Ended: no stock left and no longer available to special order.'],
+  ['Item status', 'From the daily Magento feed, with the Business Central list as a backup. Current: available for specials or actively ordered for stock. Selling off (clearance or discontinued): not worth a new page. Ended: no stock left and no longer available to special order.'],
   ['Set aside', 'An item the dashboard leaves out of the numbers because it is expected, for example garden furniture out of season. It is always listed with the reason and never hidden.'],
   ['Hidden gem', 'A page that earns at least one and a half times the typical revenue per visit for its type, but gets below-median traffic.'],
   ['Leaky bucket', 'A busy page that earns less than half the typical revenue per visit for its type.'],
@@ -887,8 +887,8 @@ const DEFAULT_RULES = [
 const CTX = {status: new Map(), statusErr: null, rules: [], source: 'built-in', dim: new Map(), pathDim: new Map(), season: new Map(), dimErr: null, seasonErr: null, seasonMonths: 0};
 
 const STATUS_RULES = {
-  ended: {name: 'Ended in Business Central', type: 'discontinued', tokens: [], months: [], note: 'No stock left and no longer available to special order.'},
-  selling: {name: 'Selling off in Business Central', type: 'discontinued', tokens: [], months: [], note: 'Discontinued once stock sells out, so it is not worth a new page.'}
+  ended: {name: 'Ended', type: 'discontinued', tokens: [], months: [], note: 'No stock left and no longer available to special order.'},
+  selling: {name: 'Selling off', type: 'discontinued', tokens: [], months: [], note: 'Clearance or discontinued, so it is not worth a new page.'}
 };
 function parseMonths(t){
   const out = new Set();
@@ -1051,7 +1051,7 @@ function setRows(rows){
     r.noteText = ctxNote({id: r.id, name: r.name, category: r.category, path: r.url});
     if(r.noteText || !listLoaded || r.segment !== '1 Not listed online') return;
     if(r.item_status_source === 'range name') r.statusCheck = 'Business Central items named like this are ' + (r.item_status === 'Ended' ? 'all ended' : r.item_status === 'Selling off' ? 'being sold off' : r.item_status === 'Current' ? 'current' : 'a mix of statuses') + '. Confirm this product is still current range.';
-    else if(!r.item_status) r.statusCheck = 'Not found in Business Central. Confirm this product is still current range.';
+    else if(!r.item_status) r.statusCheck = 'No status found. Confirm this product is still current range.';
   });
 }
 function asideSummary(){
@@ -1665,7 +1665,7 @@ function renderProducts(el, d0){
          {label: 'Worth a week', num: true, title: 'Estimated weekly sales if the page added to basket at the category median', get: r => r.est_gbp_week ? '<span class="money">' + gbp(r.est_gbp_week) + '</span>' : '\u2013'}, {label: 'Category', get: r => esc(r.category)}, {label: 'Visits', num: true, get: r => int(r.pdp_sessions)},
          {label: 'Add to basket', num: true, title: 'Share of visits that added the product to their basket', get: r => pct(r.cart_rate)}, {label: 'Category median', num: true, title: 'The typical add-to-basket rate for pages in the same category', get: r => pct(r.peer_median_cart_rate)}], list, {limit: 40, empty: 'No products match.'}) +
     asideNote(d.aside, r => r.name, 'product pages') +
-    (endedLive.length ? sec('Ended products still on the website', endedLive.length + ' ' + plural(endedLive.length, 'product that', 'products that') + ' Business Central shows as ended ' + plural(endedLive.length, 'is', 'are') + ' still live and listed as in stock, with ' + int(endedLive.reduce((t, r) => t + r.pdp_sessions, 0)) + ' visits in 28 days. Confirm, then remove the page or redirect it to the nearest current product.',
+    (endedLive.length ? sec('Ended products still on the website', endedLive.length + ' ' + plural(endedLive.length, 'product that', 'products that') + ' marked as ended ' + plural(endedLive.length, 'is', 'are') + ' still live and listed as in stock, with ' + int(endedLive.reduce((t, r) => t + r.pdp_sessions, 0)) + ' visits in 28 days. Confirm, then remove the page or redirect it to the nearest current product.',
       tbl([{label: 'Product', get: r => (r.url && r.url !== '/' ? '<a href="' + esc(CONFIG.SITE + r.url) + '" target="_blank" rel="noopener">' + esc(r.name) + '</a>' : esc(r.name)) + '<small>' + esc(r.id) + '</small>', cls: 'name'}, {label: 'Visits', num: true, get: r => int(r.pdp_sessions)}, {label: 'Category', get: r => esc(r.category)}], endedLive, {limit: 15})) : '') +
     (noStock.length ? sec('Popular pages with nothing in stock', noStock.length + ' ' + plural(noStock.length, 'page gets', 'pages get') + ' at least 200 visits in 28 days, with no variant in stock in the feed. Add a back-in-stock sign-up and show alternatives, or redirect if it is not coming back. Check the live page first, because the feed file can differ from the site.',
       tbl([{label: 'Product', get: r => (r.url && r.url !== '/' ? '<a href="' + esc(CONFIG.SITE + r.url) + '" target="_blank" rel="noopener">' + esc(r.name) + '</a>' : esc(r.name)) + '<small>' + esc(r.id) + '</small>', cls: 'name'}, {label: 'Visits', num: true, get: r => int(r.pdp_sessions)}, {label: 'Category', get: r => esc(r.category)}], noStock, {limit: 15})) : '') +
@@ -1807,7 +1807,7 @@ function renderHealth(el, h){
     fresh('Store sales by product', state.period && state.period.end_date, 3, 5, 'Rebuilt automatically by the daily build.') +
     fresh('GA4 export', h.ga4Latest, 2, 4, 'The daily export lands the next morning.') +
     (h.feedLoaded ? fresh('Product feed table', h.feedLoaded, 7, 21, 'Reload the feed so new products are included.') : '') +
-    (h.statusMeta && h.statusMeta.loaded_on ? fresh('Item status list', h.statusMeta.loaded_on, 8, 15, 'Upload the Business Central item list each week.') : '') + '</tbody></table></div>');
+    (h.statusMeta && h.statusMeta.loaded_on ? fresh('Business Central backup list', h.statusMeta.loaded_on, 90, 180, 'Backup only. Daily statuses come from Magento. Refresh every few months.') : '') + '</tbody></table></div>');
   if(h.capture && h.capture.raw_capture != null){
     const wk4 = (h.captureWk || []).slice(-4), cr0 = h.capture.raw_capture, cr = wk4.length ? wk4.reduce((t, r) => t + r.ga4_orders, 0) / Math.max(1, wk4.reduce((t, r) => t + r.ometria_orders, 0)) : cr0, cl = cr >= 0.95 ? 'good' : cr >= 0.85 ? 'check' : 'fix';
     html += sec('Does GA4 record every online order?', 'GA4 recorded ' + (100 * cr0).toFixed(0) + '% of the online orders in Ometria from ' + dmy(h.capture.ws) + ' to ' + dmy(h.capture.we) + ', and ' + (100 * cr).toFixed(0) + '% over the last four weeks. Online units on Store gap are scaled up to allow for the rest (by ' + (100 * (1 / h.capture.factor_applied - 1)).toFixed(0) + '%). Conversion figures from GA4 are not scaled.',
@@ -1825,14 +1825,14 @@ function renderHealth(el, h){
   if(h.statusMeta){
     const c = h.statusCover || {}, sc = c.store_cover;
     const rows = [
-      ['Items in the status list', int(h.statusMeta.items), h.statusMeta.items > 0 ? 'good' : 'fix', 'From the Business Central item list.'],
+      ['Items in the backup list', int(h.statusMeta.items), h.statusMeta.items > 0 ? 'good' : 'fix', 'From the Business Central item list.'],
       ['Store sales matched to a status', sc != null ? pct(sc, 0) : '\u2013', sc == null ? 'check' : sc >= 0.9 ? 'good' : 'check', 'Made-to-order configurations do not match by code. Those are checked by range name and marked for a human check.'],
       ['Feed products: current', int(c.feed_current), 'good', ''],
       ['Feed products: selling off', int(c.feed_selling_off), 'good', 'Discontinued once stock sells out.'],
       ['Feed products: ended', int(c.feed_ended), c.feed_ended > 0 ? 'check' : 'good', 'Ended products still on the site are listed on Product pages.'],
-      ['Feed products: not in Business Central', int(c.feed_unknown), c.feed_unknown / (c.feed_models || 1) > 0.1 ? 'check' : 'good', '']
+      ['Feed products: no status', int(c.feed_unknown), c.feed_unknown / (c.feed_models || 1) > 0.1 ? 'check' : 'good', '']
     ];
-    html += sec('Does every product have a status?', 'Business Central says which products are current, selling off or ended. Ended products are set aside everywhere, and products being sold off are not suggested for a new page.',
+    html += sec('Does every product have a status?', 'Magento says daily which products are current or leaving the range, with the Business Central list as a backup. Ended products are set aside everywhere, and products being sold off are not suggested for a new page.',
       tbl([{label: 'Check', get: r => esc(r[0])}, {label: 'Result', num: true, get: r => esc(String(r[1]))}, {label: 'Status', get: r => pill(r[2])}, {label: 'Note', get: r => esc(r[3]), cls: 'name'}], rows, {limit: 8}));
   }
   if(h.live){
@@ -1899,7 +1899,7 @@ function renderGuide(el){
       ['Ometria orders', 'Order value by channel, online and in store. Updates automatically.'],
       ['Ometria store products', 'Units and sales by product in the showrooms, last 92 days. Rebuilt daily.'],
       ['Product feed', 'The Magento product feed, sent every morning by Feedonomics. A product counts as on the website only when it is enabled, assigned to the website and visible.'],
-  ['Business Central item list', 'Whether each product is current, being sold off or ended. Uploaded by hand each week.'],
+  ['Business Central item list', 'Backup for products with no status in Magento. Uploaded by hand now and then.'],
       ['Search Console', 'Google searches, impressions, clicks and rankings. Updates daily (built overnight).']
     ].map(r => '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>').join('') + '</dl></div>') +
     contextGuide() +
@@ -1911,7 +1911,7 @@ function todoSection(h){
   if(h.statusMeta){
     const age = h.statusMeta.loaded_on ? Math.floor((Date.now() - new Date(h.statusMeta.loaded_on)) / 864e5) : null;
     if(!h.statusMeta.items) t.push({who: 'Dan', what: 'Upload the Business Central item status list (steps are in the README).', why: 'Without it the dashboard cannot tell which products have ended or are being sold off.'});
-    else if(age != null && age > 15) t.push({who: 'Dan', what: 'Upload this week\u2019s Business Central item status list (the last one is ' + age + ' days old).', why: 'Product statuses change often, so products that have ended since may still be suggested.'});
+    else if(age != null && age > 180) t.push({who: 'Dan', what: 'Refresh the Business Central backup list (it is ' + age + ' days old).', why: 'Products with no status in Magento rely on it.'});
   }
   (h.failed || []).forEach(f => t.push({who: 'Dan', what: 'The "' + f.label + '" check could not run, so its section is missing. BigQuery said: ' + String(f.msg).slice(0, 240) + '. Send this message to Claude.', why: 'Until it runs, that part of the page cannot tell you whether the data is healthy.'}));
   (h.buildLog || []).concat(h.gscLog || []).filter(r => r.status !== 'ok').forEach(r => t.push({who: 'Dan', what: 'Build step ' + r.step + ' failed: ' + (r.message || 'no message') + '. Send the message to Claude to fix.', why: 'The tab that uses it will be empty or out of date.'}));
