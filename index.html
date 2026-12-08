@@ -289,7 +289,7 @@ const SQL = {
   gap: `
 WITH titles AS (
   SELECT ${T('bs_core.model_key')}(sku) AS mk, MAX(product_title) AS store_title
-  FROM ${T('ometria.store_product_sales')}
+  FROM ${T('bs_core.store_sales_daily')}
   GROUP BY mk
 )
 SELECT g.product_group_id AS id,
@@ -318,14 +318,14 @@ WHERE NOT REGEXP_CONTAINS(LOWER(COALESCE(g.product_name, t.store_title, '')), r'
   buildTime: `SELECT CAST(MAX(finished_at) AS STRING) AS t FROM ${T('bs_core.build_log')} WHERE status = 'ok'`,
   period: `
 SELECT CAST(MIN(period_start) AS STRING) AS start_date, CAST(MAX(period_end) AS STRING) AS end_date
-FROM ${T('ometria.store_product_sales')}`,
+FROM ${T('bs_core.store_sales_daily')}`,
   weekly: `
-SELECT CAST(DATE_TRUNC(DATE(order_date, 'Europe/London'), WEEK(MONDAY)) AS STRING) AS wk,
-  order_channel AS channel, COUNT(*) AS orders, ROUND(SUM(local_grand_total)) AS revenue
-FROM ${T('ometria.orders_full')}
-WHERE valid = 'Valid'
-  AND DATE(order_date, 'Europe/London') >= DATE_SUB(DATE_TRUNC(CURRENT_DATE('Europe/London'), WEEK(MONDAY)), INTERVAL 26 WEEK)
-  AND DATE(order_date, 'Europe/London') < DATE_TRUNC(CURRENT_DATE('Europe/London'), WEEK(MONDAY))
+SELECT CAST(DATE_TRUNC(order_date, WEEK(MONDAY)) AS STRING) AS wk,
+  channel, COUNT(*) AS orders, ROUND(SUM(grand_total)) AS revenue
+FROM ${T('ometria.fact_orders')}
+WHERE CAST(is_valid AS STRING) = 'true'
+  AND order_date >= DATE_SUB(DATE_TRUNC(CURRENT_DATE('Europe/London'), WEEK(MONDAY)), INTERVAL 26 WEEK)
+  AND order_date < DATE_TRUNC(CURRENT_DATE('Europe/London'), WEEK(MONDAY))
 GROUP BY wk, channel
 ORDER BY wk`,
   alerts: `
@@ -383,7 +383,7 @@ SELECT CAST(event_date AS STRING) AS d, device, sessions, pdp_sessions, cart_ses
   shipping_sessions, payment_sessions, purchase_sessions, revenue
 FROM ${T('bs_marts.checkout_funnel_daily')} ORDER BY d`,
   journeys: `SELECT bucket, sort_order, purchases, revenue, median_days FROM ${T('bs_marts.journey_days_90d')} ORDER BY sort_order`,
-  ordersLatest: `SELECT CAST(MAX(DATE(order_date, 'Europe/London')) AS STRING) AS latest FROM ${T('ometria.orders_full')}`,
+  ordersLatest: `SELECT CAST(MAX(order_date) AS STRING) AS latest FROM ${T('ometria.fact_orders')}`,
   ga4Latest: `
 SELECT MAX(_TABLE_SUFFIX) AS latest FROM ${T('analytics_287404213.events_*')}
 WHERE _TABLE_SUFFIX BETWEEN FORMAT_DATE('%Y%m%d', DATE_SUB(CURRENT_DATE(), INTERVAL 10 DAY)) AND FORMAT_DATE('%Y%m%d', CURRENT_DATE())`,
@@ -409,7 +409,7 @@ FROM f`,
   (SELECT COUNT(*) FROM ${T('bs_core.magento_models')}) AS models_all, (SELECT COUNT(*) FROM ${T('bs_core.dim_product_group')}) AS models_live`,
   modelStatus: `SELECT model_key AS id, item_status, n_items, n_current, n_selling_off, n_ended FROM ${T('bs_core.model_status')}`,
   statusMeta: `SELECT CAST(MAX(loaded_on) AS STRING) AS loaded_on, COUNT(*) AS items FROM ${T('bs_core.item_status')}`,
-  statusCover: `SELECT (SELECT SAFE_DIVIDE(SUM(IF(ms.model_key IS NOT NULL, s.revenue_ex_vat, 0)), SUM(s.revenue_ex_vat)) FROM ${T('ometria.store_product_sales')} AS s LEFT JOIN ${T('bs_core.model_status')} AS ms ON ms.model_key = ${T('bs_core.model_key')}(s.sku)) AS store_cover,
+  statusCover: `SELECT (SELECT SAFE_DIVIDE(SUM(IF(ms.model_key IS NOT NULL, s.revenue_ex_vat, 0)), SUM(s.revenue_ex_vat)) FROM ${T('bs_core.store_sales_daily')} AS s LEFT JOIN ${T('bs_core.model_status')} AS ms ON ms.model_key = ${T('bs_core.model_key')}(s.sku)) AS store_cover,
   COUNTIF(item_status = 'Current') AS feed_current, COUNTIF(item_status = 'Selling off') AS feed_selling_off, COUNTIF(item_status = 'Ended') AS feed_ended, COUNTIF(item_status IS NULL) AS feed_unknown, COUNT(*) AS feed_models FROM ${T('bs_core.dim_product_group')}`,
   dimMap: `SELECT product_group_id AS id, category, broad_category, section, primary_url AS url FROM ${T('bs_core.dim_product_group')}`,
   dimMapBasic: `SELECT product_group_id AS id, category, '' AS broad_category, '' AS section, primary_url AS url FROM ${T('bs_core.dim_product_group')}`,
@@ -418,7 +418,7 @@ FROM f`,
   captureWeekly: `SELECT CAST(wk AS STRING) AS wk, ga4_orders, ometria_orders, capture FROM ${T('bs_marts.ga4_capture_weekly')} ORDER BY wk`,
   mapped: `
 SELECT SAFE_DIVIDE(SUM(IF(d.product_group_id IS NOT NULL, s.revenue_ex_vat, 0)), SUM(s.revenue_ex_vat)) AS mapped_share
-FROM ${T('ometria.store_product_sales')} AS s
+FROM ${T('bs_core.store_sales_daily')} AS s
 LEFT JOIN ${T('bs_core.dim_product_group')} AS d ON d.product_group_id = ${T('bs_core.model_key')}(s.sku)`,
   tracking: `
 SELECT event_name, COUNT(*) AS events, COUNTIF(ARRAY_LENGTH(items) > 0) AS with_items,
@@ -585,7 +585,7 @@ const PLAYBOOK = {
 const GUIDE = {
   overview: {
     shows: 'Where we are missing sales we should be winning: products that sell in our showrooms and are missing or weak online, with this week\u2019s priorities from the other tabs.',
-    does: '<ol><li>Read <b>This week\u2019s priorities</b> and open the first one.</li><li>Download the list and brief the owner named on it.</li><li>Come back after the weekly store sales upload to see what has moved.</li></ol>',
+    does: '<ol><li>Read <b>This week\u2019s priorities</b> and open the first one.</li><li>Download the list and brief the owner named on it.</li><li>Come back after the next weekly review to see what has moved.</li></ol>',
     how: 'For each product we compare units sold in store with units sold online, against similar products in the same category. Where a product sells online far less than similar products, we price the gap in units at its average store selling price (ex-VAT). It ranks opportunities. It is not a forecast.'},
   actions: {
     shows: 'Every alert from the nightly checks in one list: what is happening, how big it is and who should look.',
@@ -1801,10 +1801,10 @@ function renderHealth(el, h){
     return tbl([{label: 'Build', get: r => esc(r.area)}, {label: 'Step', get: r => esc(r.step)}, {label: 'Result', get: r => r.status === 'ok' ? pill('good') : pill('fix')}, {label: 'Last run', get: r => r.finished ? dmy(r.finished) + ' ' + esc(String(r.finished).slice(11, 16)) : '\u2013'}, {label: 'Message', get: r => esc(r.message || ''), cls: 'name'}],
       rows, {limit: 60, empty: 'The build has not run yet. Run the two scripts in the sql folder, then schedule them.'});
   })());
-  html += sec('Is the data up to date?', 'Ometria is reloaded by hand each week. If it is more than a week old, sales comparisons with GA4 will look wrong.',
+  html += sec('Is the data up to date?', 'Ometria and store sales update automatically. If they fall several days behind, check the overnight jobs.',
     '<div class="tablewrap"><table><thead><tr><th>Source</th><th>Latest date</th><th>Age</th><th>Status</th><th>What to do</th></tr></thead><tbody>' +
-    fresh('Ometria orders', h.ordersLatest, 8, 14, 'Reload orders_full weekly.') +
-    fresh('Store sales by product', state.period && state.period.end_date, 8, 14, 'Append the last complete week each week.') +
+    fresh('Ometria orders', h.ordersLatest, 2, 4, 'Updates automatically each morning.') +
+    fresh('Store sales by product', state.period && state.period.end_date, 3, 5, 'Rebuilt automatically by the daily build.') +
     fresh('GA4 export', h.ga4Latest, 2, 4, 'The daily export lands the next morning.') +
     (h.feedLoaded ? fresh('Product feed table', h.feedLoaded, 7, 21, 'Reload the feed so new products are included.') : '') +
     (h.statusMeta && h.statusMeta.loaded_on ? fresh('Item status list', h.statusMeta.loaded_on, 8, 15, 'Upload the Business Central item list each week.') : '') + '</tbody></table></div>');
@@ -1896,8 +1896,8 @@ function renderGuide(el){
     sec('What the colours and marks mean', '', '<div class="panel"><p><span class="pill good">\u2713 Good</span> working as it should.</p><p><span class="pill check">! Check</span> worth a look, not urgent.</p><p><span class="pill fix">\u2715 Fix</span> something is broken or missing and needs action.</p></div>') +
     sec('Where the data comes from', '', '<div class="panel"><dl class="gloss">' + [
       ['GA4', 'Visits, product views, baskets, checkout steps, searches and orders on the website. Updates daily (built overnight).'],
-      ['Ometria orders', 'Order value by channel, online and in store. Reloaded by hand each week.'],
-      ['Ometria store products', 'Units and sales by product in the showrooms. Appended by hand each week.'],
+      ['Ometria orders', 'Order value by channel, online and in store. Updates automatically.'],
+      ['Ometria store products', 'Units and sales by product in the showrooms, last 92 days. Rebuilt daily.'],
       ['Product feed', 'The Magento product feed, sent every morning by Feedonomics. A product counts as on the website only when it is enabled, assigned to the website and visible.'],
   ['Business Central item list', 'Whether each product is current, being sold off or ended. Uploaded by hand each week.'],
       ['Search Console', 'Google searches, impressions, clicks and rankings. Updates daily (built overnight).']
@@ -1915,9 +1915,9 @@ function todoSection(h){
   }
   (h.failed || []).forEach(f => t.push({who: 'Dan', what: 'The "' + f.label + '" check could not run, so its section is missing. BigQuery said: ' + String(f.msg).slice(0, 240) + '. Send this message to Claude.', why: 'Until it runs, that part of the page cannot tell you whether the data is healthy.'}));
   (h.buildLog || []).concat(h.gscLog || []).filter(r => r.status !== 'ok').forEach(r => t.push({who: 'Dan', what: 'Build step ' + r.step + ' failed: ' + (r.message || 'no message') + '. Send the message to Claude to fix.', why: 'The tab that uses it will be empty or out of date.'}));
-  const age = daysBehind(h.ordersLatest); if(age == null || age > 8) t.push({who: 'Dan', what: 'Reload Ometria orders into BigQuery' + (age != null ? ' (the data is ' + age + ' days old)' : '') + '.', why: 'Weekly sales and the online share are wrong without it.'});
+  const age = daysBehind(h.ordersLatest); if(age == null || age > 4) t.push({who: 'Dan', what: 'Check the automatic Ometria load' + (age != null ? ' (the data is ' + age + ' days old)' : '') + '.', why: 'Weekly sales and the online share are wrong without it.'});
   const fage = h.feedLoaded ? daysBehind(h.feedLoaded) : null; if(fage != null && fage > 14) t.push({who: 'Dan', what: 'Reload the product feed table in BigQuery (it is ' + fage + ' days old).', why: 'Products added since then will wrongly show as not on the website, and new prices and stock are missed.'});
-  const sage = state.period ? daysBehind(state.period.end_date) : null; if(sage != null && sage > 8) t.push({who: 'Dan', what: 'Append the last complete week of store sales (' + sage + ' days old).', why: 'Store gap uses these sales to find what sells in store.'});
+  const sage = state.period ? daysBehind(state.period.end_date) : null; if(sage != null && sage > 5) t.push({who: 'Dan', what: 'Check the daily build: store sales are ' + sage + ' days old.', why: 'Store gap uses these sales to find what sells in store.'});
   if(h.mapped != null && h.mapped < 0.95) t.push({who: 'Dan', what: 'Only ' + (100 * h.mapped).toFixed(1) + '% of store sales match a product. Identify the unmatched codes in Store gap.', why: 'Below 95%, the opportunity list may miss products.'});
   if(h.feed){
     if(h.feed.no_type_models) t.push({who: 'Feedonomics', what: 'Add a product type to ' + int(h.feed.no_type_models) + ' priced products that have none (the list is in the spreadsheet).', why: 'They sit in one Uncategorised group, so their comparisons with similar products are weaker.'});
